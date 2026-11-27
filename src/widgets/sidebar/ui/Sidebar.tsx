@@ -2,7 +2,6 @@ import { NavLink } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import {
   Map,
-  Thermometer,
   Droplets,
   CloudRain,
   Sun,
@@ -13,7 +12,9 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ROUTES } from '@/shared/constants/routes'
+import { useUserProfile } from '@/entities/user/api/use-user-profile'
 import { cn } from '@/shared/lib/utils'
+import { Logo } from '@/shared/ui/logo'
 
 interface NavItem {
   to: string
@@ -28,7 +29,6 @@ const topItems: NavItem[] = [
 
 const paramItems: NavItem[] = [
   { to: ROUTES.DASHBOARD_SOIL_MOISTURE, label: 'Umidade do solo', icon: Droplets },
-  { to: ROUTES.DASHBOARD_SOIL_TEMP,     label: 'Temp. do solo',   icon: Thermometer },
   { to: ROUTES.DASHBOARD_AIR_HUMIDITY,  label: 'Umidade do ar',   icon: CloudRain },
   { to: ROUTES.DASHBOARD_LUMINOSITY,    label: 'Luminosidade',    icon: Sun },
   { to: ROUTES.DASHBOARD_AIR_TEMP,      label: 'Temp. do ar',     icon: Wind },
@@ -59,22 +59,19 @@ function NavButton({ item }: { item: NavItem }) {
 }
 
 export const Sidebar = () => {
-  const { logout, user } = useAuth0()
+  const { logout } = useAuth0()
+  const { profile } = useUserProfile()
 
-  const initials = user?.name
-    ? user.name.split(' ').map((n) => n[0]).slice(0, 2).join('').toUpperCase()
-    : 'JS'
-  const displayName = user?.name ?? 'João da Silva'
+  const displayName = profile.name || profile.nickname || profile.email || '—'
+  const initials = profile.name
+    ? profile.name.split(' ').map((n) => n[0]).slice(0, 2).join('').toUpperCase()
+    : displayName.slice(0, 2).toUpperCase()
 
   return (
     <aside className="flex h-full w-60 shrink-0 flex-col bg-leaf-900 px-3.5 pb-4 pt-[18px] text-sand-50">
       {/* Logo */}
       <div className="mb-4 flex items-center gap-2.5 px-2 pb-1">
-        <span className="flex size-[30px] items-center justify-center rounded-full bg-leaf-500">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" aria-hidden>
-            <path d="M14 20a7 7 0 0 1-7-7c0-4 3-6 9-11-4 4-3 9 1 9a5 5 0 0 1-3 9z" />
-          </svg>
-        </span>
+        <Logo size={26} variant="mark" />
         <span className="font-display text-[18px] font-bold tracking-tight text-white">SmartFarm</span>
       </div>
 
@@ -114,7 +111,6 @@ export const Sidebar = () => {
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[13px] font-semibold text-white">{displayName}</span>
-          <span className="text-[11px] text-leaf-200 opacity-80">Fazenda Serra Verde</span>
         </div>
       </div>
     </aside>
