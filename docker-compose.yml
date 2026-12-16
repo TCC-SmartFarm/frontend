@@ -1,0 +1,27 @@
+# Painel SmartFarm (front-end) na VM.
+#
+#   1. cp .env.example .env   e preencha
+#   2. docker compose up -d --build
+#   3. abra http://IP-DA-VM:8080
+#
+# Mudou só o .env?  docker compose up -d          (não precisa rebuildar)
+# Mudou o código?   docker compose up -d --build
+#
+# O painel entra na mesma rede do back-end para achar o api-service pelo nome.
+services:
+  painel:
+    build: .
+    container_name: smartfarm-painel
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${PANEL_PORT:-8080}:80"
+    networks:
+      - backend
+
+networks:
+  backend:
+    # Nome da rede criada pelo docker compose do back-end.
+    # Confira com:  docker network ls
+    name: ${BACKEND_NETWORK:-smartfarm_smartfarm-network}
+    external: true

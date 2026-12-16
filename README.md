@@ -1,183 +1,124 @@
 # SmartFarm — Painel web
 
-Painel web do projeto **SmartFarm**, Trabalho de Conclusão de Curso de Engenharia de Computação do
-Centro Universitário do Instituto Mauá de Tecnologia (2026): uma plataforma de coleta e
-gerenciamento de dados para agricultura de precisão voltada a pequenos e médios produtores.
+Painel do SmartFarm (React + Vite). Mostra os sensores no mapa, os gráficos de cada grandeza e a recomendação de irrigação.
 
-Este repositório contém só o front-end. Os demais repositórios (firmware, microsserviços de
-back-end e recomendação de irrigação) estão em
-[github.com/orgs/TCC-SmartFarm](https://github.com/orgs/TCC-SmartFarm/repositories).
+Ele conversa com três coisas:
 
-Este README complementa a seção de Front-End do artigo com os detalhes de implementação que
-não couberam nele.
-
----
-
-## Tecnologias
-
-| Tecnologia | Versão | Categoria | Função |
-| --- | --- | --- | --- |
-| React | 19 | Interface | Biblioteca de construção de UI. |
-| Vite | 8 | Build | *Bundler* e servidor de desenvolvimento. |
-| TypeScript | 5 | Linguagem | Superset tipado de JavaScript. |
-| Tailwind CSS | 4 | Estilização | *Framework* de estilos utilitários. |
-| shadcn/ui | 4 | Componentes | Componentes de UI baseados em Radix UI. |
-| React Router | 7 | Roteamento | Gerenciamento de rotas e *layouts*. |
-| Auth0 (`@auth0/auth0-react`) | 2 | Autenticação | Autenticação externa com fluxo PKCE. |
-| TanStack Query | 5 | Dados | *Data fetching*, cache e sincronização. |
-| Zustand | 5 | Estado | Estado de cliente com persistência em `localStorage`. |
-| Supabase (`supabase-js`) | 2 | Dados | Cadastro de sensores na tabela de usuários. |
-| Leaflet / react-leaflet | 1.9 / 5 | Mapas | Visualização geoespacial dos sensores. |
-| Recharts | 3 | Gráficos | Gráficos de séries temporais. |
-| ESLint | 9 | Qualidade | Análise estática. |
-| GitHub Actions | — | CI/CD | *Pipeline* de integração e entrega contínua. |
-| Azure Static Web Apps | — | Hospedagem | *Deploy* do artefato estático. |
-
-As versões exatas estão em [`package.json`](package.json).
+| O quê | Para quê |
+| --- | --- |
+| **api-service** (back-end em Go) | leituras dos sensores e recomendação de irrigação (`/api/...`) |
+| **Supabase Auth** | login com e-mail e senha |
+| **Supabase, tabela `users`** | cadastro dos sensores de cada usuário |
 
 ---
 
-## Arquitetura de diretórios
+## 1. Subir na VM (Docker)
 
-O código segue o padrão [Feature-Sliced Design (FSD)](https://feature-sliced.design/). Cada camada
-só importa das camadas abaixo dela, o que mantém as dependências num único sentido.
+Pré-requisito: o back-end já rodando com Docker Compose na mesma VM.
+
+```bash
+cp .env.example .env        # preencha o SUPABASE_URL e o SUPABASE_ANON_KEY
+docker network ls           # ache a rede do back-end (ex.: smartfarm_smartfarm-network)
+docker compose up -d --build
+```
+
+Depois, abra `http://IP-DA-VM:8080`.
+
+| Mudou… | Rode |
+| --- | --- |
+| só o `.env` | `docker compose up -d` (não precisa rebuildar) |
+| o código | `docker compose up -d --build` |
+| quer ver os logs | `docker logs -f smartfarm-painel` |
+
+Como funciona: um nginx serve o site e repassa tudo que começa com `/api` para o `api-service`. O navegador nunca fala direto com a API, então não há CORS nem porta extra para abrir.
+
+Se a rede do back-end tiver outro nome, ponha `BACKEND_NETWORK=nome-da-rede` no `.env`.
+
+## 2. Configuração (`.env`)
+
+Tudo fica no `.env` (modelo em `.env.example`). Quem lê esses valores é o `src/config.ts`.
+
+| Variável | O que é |
+| --- | --- |
+| `SUPABASE_URL` | URL do projeto (Supabase › Project Settings › API) |
+| `SUPABASE_ANON_KEY` | chave **pública** (anon). Nunca a `service_role` |
+| `API_UPSTREAM` | onde o nginx acha a API (padrão `http://api-service:3000`) |
+| `API_BASE_URL` | deixe vazio (usa o repasse do nginx) |
+| `MAP_TILE_URL` / `MAP_TILE_API_KEY` | provedor do mapa (vazio = Carto, que exige chave) |
+| `PANEL_PORT` | porta do painel na VM (padrão 8080) |
+
+Tudo isso vai para o navegador. Não coloque segredo aqui.
+
+## 3. Configurar o Supabase (uma vez)
+
+1. **Authentication › Sign In / Providers › Email**: ligado. Para testes, dá para desligar "Confirm email".
+2. **Authentication › URL Configuration**: em *Site URL*, coloque o endereço do painel (ex.: `http://IP-DA-VM:8080`). Ele é usado nos links de confirmação e de "esqueci a senha".
+3. **Tabela `users`**: cada usuário só enxerga a própria linha. Rode no SQL Editor (se as políticas ainda não existirem):
+
+```sql
+alter table public.users enable row level security;
+create policy "usuario le a propria linha"   on public.users for select using (auth.uid()::text = "userId");
+create policy "usuario cria a propria linha" on public.users for insert with check (auth.uid()::text = "userId");
+create policy "usuario edita a propria linha" on public.users for update using (auth.uid()::text = "userId");
+```
+
+O `userId` agora é o id (UUID) do usuário no Supabase Auth, que aparece em Authentication › Users. Linhas antigas, criadas com o id do Auth0, não são achadas pelo login novo. Para aproveitar uma delas, troque o `userId` dela pelo UUID novo:
+
+```sql
+update public.users set "userId" = 'UUID-NOVO' where "userId" = 'ID-ANTIGO';
+```
+
+As leituras que já estão no InfluxDB continuam guardadas com o id antigo.
+
+## 4. Rodar no seu computador (desenvolvimento)
+
+```bash
+npm install
+cp .env.example .env     # preencha; o VITE_API_PROXY_TARGET aponta para a API
+npm run dev              # http://localhost:5173
+```
+
+Comandos úteis: `npm run build` (gera a pasta `dist/`), `npm run lint` e `npm run tsc` (confere os tipos).
+
+## 5. Onde mexer
+
+| Quero mudar… | Arquivo |
+| --- | --- |
+| endereços, chaves, mapa | `.env` (lido em `src/config.ts`) |
+| textos e seções da página inicial | `src/pages/landing/` |
+| uma tela do painel | `src/pages/` (um arquivo por tela; o mapa fica em `src/pages/map/`) |
+| tela de login | `src/pages/LoginPage.tsx` |
+| menu lateral | `src/components/layout/Sidebar.tsx` |
+| rotas (URLs das telas) | `src/routes.tsx` e `src/constants/routes.ts` |
+| nome, unidade, ícone e cor de cada grandeza | `src/constants/parameters.ts` |
+| faixas ideais (limites de alerta) | `src/constants/thresholds.ts` |
+| cores e fontes | `src/styles/tokens.css` |
+| cartões da recomendação de irrigação | `src/components/irrigation/` |
+| chamadas à API | `src/services/` (`sensors/`, `readings/`, `irrigation/`) |
+| login, logout, senha | `src/services/auth.tsx` |
+| cadastro de sensor (Supabase) | `src/services/sensors/register-sensor.ts` |
+
+## 6. Organização das pastas
 
 ```
 src/
-├── app/        # inicialização: providers (Auth0, TanStack Query), roteador, estilos globais
-├── pages/      # uma pasta por tela (mapa, parâmetros, detalhe do sensor, configurações...)
-├── widgets/    # blocos compostos reutilizados entre telas (barra lateral, recomendação de irrigação)
-├── features/   # ações do usuário (login, cadastrar/renomear/buscar sensor, editar limiares, período)
-├── entities/   # modelos do domínio e suas consultas (sensor, leitura, irrigação, usuário)
-└── shared/     # cliente HTTP, componentes de UI, stores, constantes e configuração
+├── main.tsx         # ponto de entrada
+├── App.tsx          # junta os "providers" (login, cache) e as rotas
+├── routes.tsx       # qual URL abre qual tela
+├── config.ts        # toda a configuração (vem do .env)
+├── pages/           # as telas
+├── components/      # pedaços de tela
+│   ├── ui/          #   botões, campos, cartões… (base visual)
+│   ├── layout/      #   menu lateral, moldura do painel, rota protegida
+│   ├── sensors/     #   cadastrar, escolher, buscar, renomear sensor
+│   ├── settings/    #   formulários de Configurações
+│   └── irrigation/  #   recomendação de irrigação
+├── services/        # tudo que busca ou grava dado (API, Supabase, login)
+├── stores/          # preferências salvas no navegador (sensor escolhido, limites…)
+├── constants/       # listas fixas (rotas, grandezas, limites)
+├── lib/             # funções utilitárias
+├── styles/          # CSS global e cores
+└── assets/          # imagens
 ```
 
-### Sistema de design
-
-O Tailwind CSS foi configurado com variáveis para os padrões tipográficos e a paleta de cores. Os
-componentes primitivos (botões, campos de entrada, diálogos, menus) vêm do shadcn/ui, cujo código
-é copiado para o projeto e se apoia no Radix UI para acessibilidade. A interface é responsiva e tem
-barra superior própria para dispositivos móveis.
-
-A justificativa das decisões de experiência do usuário (heurísticas de Nielsen, WCAG 2.1 AA,
-Norman e Krug) está em [`docs/justificativa-ux.md`](docs/justificativa-ux.md).
-
----
-
-## Rotas
-
-O roteamento usa React Router v7 com rotas aninhadas: todas as telas autenticadas compartilham o
-mesmo *layout* (barra lateral e cabeçalho).
-
-| Rota | Tela | Acesso |
-| --- | --- | --- |
-| `/` | Página inicial | Pública |
-| `/callback` | Conclusão do login no Auth0 | Pública |
-| `/dashboard/map` | Mapa dos sensores | Autenticada |
-| `/dashboard/soil-moisture` | Umidade do solo | Autenticada |
-| `/dashboard/air-humidity` | Umidade do ar | Autenticada |
-| `/dashboard/air-temp` | Temperatura do ar | Autenticada |
-| `/dashboard/luminosity` | Luminosidade | Autenticada |
-| `/dashboard/battery` | Bateria | Autenticada |
-| `/dashboard/sensor/:id` | Detalhe de um sensor | Autenticada |
-| `/dashboard/settings` | Configurações (perfil, limiares, sensores) | Autenticada |
-
----
-
-## Autenticação
-
-- **Fluxo:** Authorization Code com PKCE (Proof Key for Code Exchange), via Auth0.
-- **Rota protegida:** um componente redireciona quem não tem sessão ativa para o Universal Login do
-  Auth0; a rota pública `/callback` conclui o login antes de levar ao painel.
-- **Sessão:** mantida por *refresh tokens*, para que navegadores que bloqueiam cookies de terceiros
-  não encerrem a sessão.
-- **Requisições:** uma função centralizada, construída sobre a Fetch API nativa, anexa o token de
-  acesso no cabeçalho `Authorization` e converte falhas HTTP em erros tipados.
-- **Identidade:** o back-end identifica o usuário pelo identificador `sub` do Auth0.
-
----
-
-## Estado e cache
-
-**Estado do servidor (TanStack Query).** Cada consulta tem um `staleTime`, o tempo em que o dado em
-cache é considerado atual e não é buscado de novo:
-
-| Consulta | `staleTime` |
-| --- | --- |
-| Padrão (lista de sensores, leituras recentes) | 5 min |
-| Recomendações de irrigação (mais custosas) | 15 min |
-| Séries históricas | 30 min |
-
-**Estado do cliente (Zustand).** Sensor selecionado, período dos gráficos, limiares ideais de cada
-parâmetro e apelidos dos sensores. Todos exceto o período persistem em `localStorage`.
-
-**Cadastro de sensores.** É gravado diretamente na tabela de usuários do Supabase, autenticado com
-o mesmo token do Auth0.
-
----
-
-## Mapa, gráficos e recomendação de irrigação
-
-**Mapa.** Leaflet via react-leaflet, com *tiles* do Carto Basemaps acessados por chave restrita por
-domínio. Os marcadores são elementos DOM (`DivIcon`) com ícones SVG coloridos por status: verde,
-amarelo e vermelho conforme os limiares, e cinza para sensores sem transmissão há mais de 45
-minutos (três janelas de envio perdidas). Passar o mouse sobre um marcador mostra as leituras mais
-recentes.
-
-**Gráficos.** Recharts, com eixo de tempo contínuo e redução de pontos pelo algoritmo LTTB
-(Largest-Triangle-Three-Buckets), que preserva o formato da curva em períodos longos.
-
-**Recomendação de irrigação.** O front exibe a recomendação calculada pelo back-end
-([irrigacao-mss](https://github.com/TCC-SmartFarm/irrigacao-mss)) numa faixa-resumo no cabeçalho e
-em cartões por sensor, com mensagens específicas quando falta algum dado para o cálculo.
-
----
-
-## Integração e entrega contínua
-
-O *workflow* [`azure-static-web-apps.yml`](.github/workflows/azure-static-web-apps.yml) roda a cada
-*push* nas ramificações:
-
-| Ramificação | Ambiente do GitHub |
-| --- | --- |
-| `dev` | `development` |
-| `prod` | `production` |
-
-Cada execução instala as dependências, roda verificação de tipos e ESLint, compila o projeto e o
-implanta no Azure Static Web Apps com a action `Azure/static-web-apps-deploy`. O arquivo
-[`public/staticwebapp.config.json`](public/staticwebapp.config.json) define a regra de *fallback*
-para `index.html`, para que as rotas da SPA funcionem em acesso direto.
-
-As variáveis de configuração vêm dos ambientes do GitHub. Por serem incorporadas ao *bundle*, são
-**públicas**: a proteção das chaves de terceiros (mapa, Supabase) se dá por restrição de domínio, e
-nenhum segredo de servidor pode entrar aqui.
-
----
-
-## Como rodar localmente
-
-Requer Node.js 20 ou superior.
-
-```bash
-npm ci
-# crie um arquivo .env na raiz com as variáveis abaixo
-npm run dev
-```
-
-| Variável | Descrição |
-| --- | --- |
-| `VITE_API_BASE_URL` | URL base da API do back-end |
-| `VITE_AUTH0_DOMAIN` | Domínio do tenant Auth0 |
-| `VITE_AUTH0_CLIENT_ID` | Client ID da aplicação SPA no Auth0 |
-| `VITE_AUTH0_AUDIENCE` | *Audience* da API no Auth0 |
-| `VITE_MAP_TILE_URL` | URL dos *tiles* do mapa (opcional) |
-| `VITE_MAP_TILE_API_KEY` | Chave dos *tiles*, restrita por domínio (opcional) |
-| `VITE_SUPABASE_URL` | URL do projeto Supabase |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Chave *publishable* do Supabase |
-
-| Script | O que faz |
-| --- | --- |
-| `npm run dev` | Servidor de desenvolvimento |
-| `npm run build` | Build de produção em `dist/` |
-| `npm run lint` | ESLint |
-| `npm run preview` | Serve o build localmente |
+`docs/justificativa-ux.md` traz a justificativa de UX do TCC. Em `docs/antigo/` ficaram os documentos da versão com Auth0 e Azure, só para consulta.
